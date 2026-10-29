@@ -22,12 +22,14 @@ import com.buy01.user.services.JwtService;
 
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
@@ -87,11 +89,19 @@ class AuthServiceTest {
 
                 assertEquals(HttpStatus.OK, result.getStatusCode());
                 assertNotNull(result.getBody());
+                assertEquals("fake-jwt-token", result.getBody().token());
+                assertEquals(user.getEmail(), result.getBody().email());
+
+                ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
 
                 verify(userRepository).existsByEmail("ahmed@example.com");
                 verify(passwordEncoder).encode("plain-password");
-                verify(userRepository).save(any(User.class));
+                verify(userRepository).save(userCaptor.capture());
                 verify(jwtService).generateToken(user);
+                assertEquals("Ahmed", userCaptor.getValue().getName());
+                assertEquals("ahmed@example.com", userCaptor.getValue().getEmail());
+                assertEquals("encoded-password", userCaptor.getValue().getPassword());
+                assertEquals(Role.CLIENT, userCaptor.getValue().getRole());
         }
 
         @Test
@@ -134,6 +144,8 @@ class AuthServiceTest {
 
                 assertEquals(HttpStatus.OK, result.getStatusCode());
                 assertNotNull(result.getBody());
+                assertEquals("fake-jwt-token", result.getBody().token());
+                assertEquals(user.getId(), result.getBody().id());
 
                 verify(authenticationManager).authenticate(
                                 any(UsernamePasswordAuthenticationToken.class));

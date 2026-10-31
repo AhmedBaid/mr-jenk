@@ -12,7 +12,6 @@ import com.buy01.user.DTO.MediaResponse;
 import com.buy01.user.config.FeignSupportConfig;
 
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 
 @FeignClient(name = "media-service", configuration = FeignSupportConfig.class)
 public interface MediaService {

@@ -2,8 +2,6 @@ package com.api.product.security;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Set;
-
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;

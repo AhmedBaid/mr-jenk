@@ -15,7 +15,7 @@ export class MediaService {
 
 
   serveMediaLocaly(file: File): string | null {
-    if (this.mediaItems.length > 4) {
+    if (this.mediaItems().length >= 5) {
       return null;
     }
 
@@ -26,7 +26,7 @@ export class MediaService {
       previewUrl: URL.createObjectURL(file),
     };
 
-    this.mediaItems().push(item);
+    this.mediaItems.update((items) => [...items, item]);
 
 
     return item.previewUrl;

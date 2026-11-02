@@ -144,10 +144,6 @@ The successful images are tagged `last-successful`. If deployment or the health 
 
 Jenkins needs access to the host Docker daemon because the pipeline builds images and deploys the Compose stack. The included `jenkins/Dockerfile` adds the Docker CLI and Compose plugin to the official Jenkins image.
 
-```bash
-export DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
-docker compose -f jenkins/compose.yaml up -d --build
-```
 
 Open `http://localhost:7070`, get the initial password with the command below, and complete the setup wizard:
 

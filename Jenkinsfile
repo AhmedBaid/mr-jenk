@@ -1,20 +1,30 @@
+
 def rollbackToLastHealthyRelease() {
     def rollbackAvailable = sh(
         returnStatus: true,
-        script: 'docker image inspect buy01/api-gateway:last-successful > /dev/null 2>&1'
+        script: 'docker image inspect buy01/api-gateway:last-successful >/dev/null 2>&1'
     ) == 0
 
-    if (rollbackAvailable) {
-        echo 'Deployment did not become healthy; restoring the last healthy release.'
-        def rollbackStatus = sh(returnStatus: true, script: '''#!/bin/sh
+    if (!rollbackAvailable) {
+        echo 'No last healthy release exists. Rollback is not possible.'
+        return
+    }
+
+    echo 'Deployment failed. Restoring the last successful release.'
+
+    def rollbackStatus = sh(
+        returnStatus: true,
+        script: '''#!/bin/sh
             set -eu
-            IMAGE_TAG=last-successful docker compose up -d --remove-orphans
-        ''')
-        if (rollbackStatus != 0) {
-            echo 'Rollback command failed; the failure notification will still be sent.'
-        }
+            IMAGE_TAG=last-successful docker compose up \
+                -d --no-build --remove-orphans --wait --wait-timeout 180
+        '''
+    )
+
+    if (rollbackStatus != 0) {
+        echo 'Rollback failed. Manual intervention is required.'
     } else {
-        echo 'No last healthy release exists yet, so no rollback can be performed.'
+        echo 'Previous release restored successfully.'
     }
 }
 
@@ -28,104 +38,188 @@ pipeline {
     }
 
     triggers {
-        // Configure this repository's GitHub webhook to call
-        // https://<jenkins-host>/github-webhook/ for immediate builds.
         githubPush()
-        // Fallback when a webhook cannot reach Jenkins.
         pollSCM('H/5 * * * *')
     }
 
     environment {
         EMAIL_RECIPIENT = 'baidahmed2005@gmail.com'
+
+        BACKEND_SERVICES = 'discovery-service user-service product-service media-service api-gateway'
+        FRONTEND_SERVICE = 'frontend'
+
         DEPLOYMENT_STARTED = 'false'
     }
 
     stages {
-        stage('Build') {
+
+        // 1. Get the source code
+        stage('Checkout') {
             steps {
                 checkout scm
-                sh '''#!/bin/sh
-                    set -eu
-                    IMAGE_TAG=ci-${BUILD_NUMBER} docker compose build
+
+                sh '''
+                    echo "Current commit:"
+                    git log -1 --oneline
                 '''
             }
         }
 
+        // 2. Retrieve .env securely from Jenkins Credentials
+        stage('Prepare Secrets') {
+            steps {
+                withCredentials([
+                    file(
+                        credentialsId: 'buy01-env-file',
+                        variable: 'ENV_FILE'
+                    )
+                ]) {
+                    sh '''#!/bin/sh
+                        set -eu
+
+                        cp "$ENV_FILE" .env
+
+                        echo ".env file prepared successfully."
+                    '''
+                }
+            }
+        }
+
+        // 3. Build every backend service and the frontend
+        stage('Build') {
+            steps {
+                sh '''#!/bin/sh
+                    set -eu
+
+                    echo "Building backend services..."
+
+                    for service in $BACKEND_SERVICES; do
+                        echo "Building $service"
+
+                        IMAGE_TAG=ci-${BUILD_NUMBER} \
+                            docker compose build "$service"
+                    done
+
+                    echo "Building frontend..."
+
+                    IMAGE_TAG=ci-${BUILD_NUMBER} \
+                        docker compose build "$FRONTEND_SERVICE"
+                '''
+            }
+        }
+
+        // 4. Test every backend service and the frontend
         stage('Tests') {
             steps {
                 sh '''#!/bin/sh
                     set -eu
-                    docker run --rm -v "$PWD/frontend:/app" -w /app node:24-alpine sh -c 'npm ci && npm run test -- --watch=false'
-                    docker run --rm -v "$PWD/backend/discovery-service:/app" -w /app eclipse-temurin:21-jdk sh -c 'chmod +x gradlew && ./gradlew --no-daemon test'
-                    docker run --rm -v "$PWD/backend/product-service:/app" -w /app eclipse-temurin:21-jdk sh -c 'chmod +x gradlew && ./gradlew --no-daemon test'
-                    docker run --rm -v "$PWD/backend/media-service:/app" -w /app eclipse-temurin:21-jdk sh -c 'chmod +x gradlew && ./gradlew --no-daemon test'
-                    docker run --rm -v "$PWD/backend/user-service:/app" -w /app eclipse-temurin:21-jdk sh -c 'chmod +x mvnw && ./mvnw -B test'
-                    docker run --rm -v "$PWD/backend/api-gateway:/app" -w /app eclipse-temurin:21-jdk sh -c 'chmod +x mvnw && ./mvnw -B test'
+
+                    for service in $BACKEND_SERVICES; do
+                        service_dir="$PWD/backend/$service"
+
+                        echo "Testing $service"
+
+                        if [ ! -f "$service_dir/mvnw" ]; then
+                            echo "Maven wrapper not found: $service_dir/mvnw"
+                            exit 1
+                        fi
+
+                        docker run --rm \
+                            -v "$service_dir:/app" \
+                            -w /app \
+                            eclipse-temurin:21-jdk \
+                            sh -c 'chmod +x mvnw && ./mvnw -B clean verify'
+                    done
+
+                    echo "Testing frontend..."
+
+                    docker run --rm \
+                        -v "$PWD/frontend:/app" \
+                        -w /app \
+                        node:24-alpine \
+                        sh -c 'npm ci && npm run test -- --watch=false'
                 '''
             }
+
             post {
                 always {
-                    junit allowEmptyResults: true, testResults: 'backend/**/build/test-results/test/*.xml,backend/**/target/surefire-reports/*.xml'
+                    junit(
+                        allowEmptyResults: true,
+                        testResults: 'backend/**/target/surefire-reports/*.xml'
+                    )
                 }
             }
         }
 
-        stage('Deploy') {
+        // 5. Deploy and wait until containers are healthy
+        stage('Deploy & Health Check') {
             steps {
                 script {
                     env.DEPLOYMENT_STARTED = 'true'
                 }
-                sh '''#!/bin/sh
-                    set -eu
-                    test -f .env
-                    IMAGE_TAG=ci-${BUILD_NUMBER} docker compose up -d --remove-orphans
-                '''
-            }
-        }
 
-        stage('Health check') {
-            steps {
                 sh '''#!/bin/sh
                     set -eu
-                    for service in discovery-service user-service product-service media-service api-gateway; do
-                        attempt=1
-                        status=''
-                        while [ "$attempt" -le 24 ]; do
-                        status=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$service" 2>/dev/null || true)
-                        [ "$status" = 'healthy' ] && break
-                        echo "$service is $status (attempt $attempt/24)"
-                        attempt=$((attempt + 1))
-                        sleep 5
-                        done
-                        [ "$status" = 'healthy' ] || { echo "$service did not become healthy"; exit 1; }
-                    done
-                    docker compose exec -T api-gateway curl --fail --silent --show-error http://localhost:8080/actuator/health
+
+                    test -f .env
+
+                    echo "Deploying release ci-${BUILD_NUMBER}..."
+
+                    IMAGE_TAG=ci-${BUILD_NUMBER} \
+                        docker compose up \
+                            -d \
+                            --build \
+                            --remove-orphans \
+                            --wait \
+                            --wait-timeout 180
+
+                    echo "Deployment completed. Container status:"
+                    docker compose ps
                 '''
             }
         }
     }
 
     post {
+
         success {
             sh '''#!/bin/sh
                 set -eu
-                for service in discovery-service user-service product-service media-service api-gateway; do
-                    docker image tag "buy01/${service}:ci-${BUILD_NUMBER}" "buy01/${service}:last-successful"
+
+                echo "Marking this release as last-successful..."
+
+                for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
+                    docker image tag \
+                        "buy01/${service}:ci-${BUILD_NUMBER}" \
+                        "buy01/${service}:last-successful"
                 done
             '''
-            mail to: "${EMAIL_RECIPIENT}",
+
+            mail(
+                to: "${EMAIL_RECIPIENT}",
                 subject: "SUCCESS: ${JOB_NAME} #${BUILD_NUMBER}",
-                body: "Build ${BUILD_URL} completed successfully. Deployment passed all health checks."
+                body: "Build ${BUILD_URL} completed successfully. All deployment health checks passed."
+            )
         }
+
         failure {
             script {
                 if (env.DEPLOYMENT_STARTED == 'true') {
                     rollbackToLastHealthyRelease()
                 }
             }
-            mail to: "${EMAIL_RECIPIENT}",
+
+            mail(
+                to: "${EMAIL_RECIPIENT}",
                 subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER}",
                 body: "Build ${BUILD_URL} failed. Check the Jenkins console log for details."
+            )
+        }
+
+        always {
+            sh 'rm -f .env'
+
+            echo "Pipeline result: ${currentBuild.currentResult}"
         }
     }
 }

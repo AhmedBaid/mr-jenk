@@ -129,6 +129,44 @@ In this mode you can test the services without a JWT by sending the identity hea
 
 Never use direct debugging ports in a shared or production environment.
 
+## Jenkins CI/CD
+
+The repository includes a four-stage Jenkins pipeline in `Jenkinsfile`:
+
+1. **Build** builds versioned Docker images for every application service.
+2. **Tests** runs Angular/Vitest tests and the JUnit tests for all five Java services. A failed test stops the pipeline.
+3. **Deploy** starts the Compose stack with the newly built images.
+4. **Health check** waits for every Spring Boot service's Docker health check and then calls the API gateway actuator endpoint.
+
+The successful images are tagged `last-successful`. If deployment or the health check fails, Jenkins starts the previous `last-successful` images again. The first deployment has nothing to roll back to, so make sure its `.env` configuration is correct.
+
+### Start Jenkins with Docker
+
+Jenkins needs access to the host Docker daemon because the pipeline builds images and deploys the Compose stack. The included `jenkins/Dockerfile` adds the Docker CLI and Compose plugin to the official Jenkins image.
+
+```bash
+export DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
+docker compose -f jenkins/compose.yaml up -d --build
+```
+
+Open `http://localhost:7070`, get the initial password with the command below, and complete the setup wizard:
+
+```bash
+docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Install the suggested plugins plus **Pipeline**, **Git**, **GitHub**, and **Mailer**. In **Manage Jenkins → System**, configure the SMTP server under *E-mail Notification*. For Gmail, use an app password (not the normal account password). Set the default sender address, then use **Test configuration** to confirm that mail can reach `baidahmed2005@gmail.com`.
+
+Create a **Pipeline** job (or a Multibranch Pipeline), connect it to this Git repository, and select `Jenkinsfile` as the pipeline script. Add a GitHub webhook pointing to:
+
+```txt
+http(s)://<your-jenkins-host>/github-webhook/
+```
+
+The pipeline also polls the repository every five minutes if a webhook is not possible. Its `post` block emails `baidahmed2005@gmail.com` on both success and failure; SMTP credentials remain in Jenkins configuration, never in this repository.
+
+Before the first deployment, provision a production `.env` file in the Jenkins workspace/agent and set real, non-empty secrets. Jenkins intentionally refuses deployment when that file is absent.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. It is not committed. Each service receives only the variables it needs.

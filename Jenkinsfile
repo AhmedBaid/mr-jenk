@@ -91,7 +91,7 @@ pipeline {
                 sh '''#!/bin/sh
                     set -eu
 
-                    echo "Building backend services..."
+                    echo "Building backend services ...."
 
                     for service in $BACKEND_SERVICES; do
                         echo "Building $service"

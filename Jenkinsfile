@@ -107,54 +107,50 @@ pipeline {
             }
         }
 
+        // 4. Test every backend service and the frontend
         stage('Tests') {
             steps {
                 sh '''#!/bin/sh
-                    set -eu
+            set -eu
 
-                    for service in $BACKEND_SERVICES; do
-                        service_dir="backend/$service"
+            for service in $BACKEND_SERVICES; do
+                service_dir="backend/$service"
 
-                        echo "Testing $service"
+                echo "Testing $service"
 
-                        cd "$service_dir"
+                if [ ! -d "$service_dir" ]; then
+                    echo "Service directory not found: $service_dir"
+                    exit 1
+                fi
 
-                        case "$service" in
-                            api-gateway|api_gateway|user-service)
-                                echo "Using Maven..."
-                                chmod +x mvnw
-                                ./mvnw -B clean verify
-                                ;;
+                cd "$service_dir"
 
-                            *)
-                                echo "Using Gradle..."
-                                chmod +x gradlew
-                                ./gradlew --no-daemon test
-                                ;;
-                        esac
+                case "$service" in
+                    api-gateway|api_gateway|user-service)
+                        echo "Using Maven..."
+                        chmod +x mvnw
+                        ./mvnw -B clean verify
+                        ;;
 
-                        cd "$WORKSPACE"
-                    done
+                    *)
+                        echo "Using Gradle..."
+                        chmod +x gradlew
+                        ./gradlew --no-daemon test
+                        ;;
+                esac
 
-                    echo "Testing frontend..."
+                cd "$WORKSPACE"
+            done
 
-                    cd "$WORKSPACE/frontend"
+            echo "Testing frontend..."
 
-                    npm ci
-                    npm test -- --run
+            cd "$WORKSPACE/frontend"
 
-                    echo "All tests passed successfully!"
-                '''
-            }
-        }
+            npm ci
+            npm test -- --run
 
-            post {
-                always {
-                    junit(
-                        allowEmptyResults: true,
-                        testResults: 'backend/**/target/surefire-reports/*.xml'
-                    )
-                }
+            echo "All tests passed successfully!"
+        '''
             }
         }
 

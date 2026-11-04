@@ -27,6 +27,20 @@ def rollbackToLastHealthyRelease() {
         echo 'Previous release restored successfully.'
     }
 }
+def sendNotification(String status) {
+    try {
+        mail(
+            to: "${EMAIL_RECIPIENT}",
+            subject: "${status}: ${JOB_NAME} #${BUILD_NUMBER}",
+            body: """
+                Build: ${BUILD_URL}
+                Status: ${status}
+            """
+        )
+    } catch (Exception e) {
+        echo "WARNING: Email notification failed: ${e.message}"
+    }
+}
 
 pipeline {
     agent any
@@ -184,23 +198,21 @@ pipeline {
 
     post {
         success {
-            sh '''#!/bin/sh
-                set -eu
+            sh '''
+            set -eu
 
-                echo "Marking this release as last-successful..."
+            echo "Marking this release as last-successful..."
 
-                for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
-                    docker image tag \
-                        "buy01/${service}:ci-${BUILD_NUMBER}" \
-                        "buy01/${service}:last-successful"
-                done
-            '''
+            for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
+                docker image tag \
+                    "buy01/${service}:ci-${BUILD_NUMBER}" \
+                    "buy01/${service}:last-successful"
+            done
+        '''
 
-            mail(
-                to: "${EMAIL_RECIPIENT}",
-                subject: "SUCCESS: ${JOB_NAME} #${BUILD_NUMBER}",
-                body: "Build ${BUILD_URL} completed successfully. All deployment health checks passed."
-            )
+            script {
+                sendNotification('SUCCESS')
+            }
         }
 
         failure {
@@ -208,18 +220,13 @@ pipeline {
                 if (env.DEPLOYMENT_STARTED == 'true') {
                     rollbackToLastHealthyRelease()
                 }
-            }
 
-            mail(
-                to: "${EMAIL_RECIPIENT}",
-                subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER}",
-                body: "Build ${BUILD_URL} failed. Check the Jenkins console log for details."
-            )
+                sendNotification('FAILED')
+            }
         }
 
         always {
             sh 'rm -f .env'
-
             echo "Pipeline result: ${currentBuild.currentResult}"
         }
     }

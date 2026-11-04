@@ -1,5 +1,5 @@
 
-.PHONY: up password
+.PHONY: up password clean-c down up-app down-app
 
 # Build and start Jenkins
 up:
@@ -20,3 +20,7 @@ up-app:
 # Stop and remove the application containers
 down-app:
 	docker compose down
+
+# Remove all stopped containers
+clean-c:
+	docker rm -f $$(docker ps -aq)

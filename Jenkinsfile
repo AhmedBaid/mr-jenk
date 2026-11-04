@@ -107,61 +107,46 @@ pipeline {
             }
         }
 
-        // 4. Test every backend service and the frontend
         stage('Tests') {
             steps {
                 sh '''#!/bin/sh
-                set -eu
+                    set -eu
 
-                for service in $BACKEND_SERVICES; do
-                    service_dir="$PWD/backend/$service"
+                    for service in $BACKEND_SERVICES; do
+                        service_dir="backend/$service"
 
-                    echo "Testing $service"
+                        echo "Testing $service"
 
-                    case "$service" in
-                        api-gateway|api_gateway|user-service)
-                            echo "Using Maven..."
+                        cd "$service_dir"
 
-                            if [ ! -f "$service_dir/mvnw" ]; then
-                                echo "Maven wrapper not found!"
-                                exit 1
-                            fi
+                        case "$service" in
+                            api-gateway|api_gateway|user-service)
+                                echo "Using Maven..."
+                                chmod +x mvnw
+                                ./mvnw -B clean verify
+                                ;;
 
-                            docker run --rm \
-                                -v "$service_dir:/app" \
-                                -w /app \
-                                eclipse-temurin:21-jdk \
-                                sh -c 'chmod +x mvnw && ./mvnw -B clean verify'
-                            ;;
+                            *)
+                                echo "Using Gradle..."
+                                chmod +x gradlew
+                                ./gradlew --no-daemon test
+                                ;;
+                        esac
 
-                        *)
-                            echo "Using Gradle..."
+                        cd "$WORKSPACE"
+                    done
 
-                            if [ ! -f "$service_dir/gradlew" ]; then
-                                echo "Gradle wrapper not found!"
-                                exit 1
-                            fi
+                    echo "Testing frontend..."
 
-                            docker run --rm \
-                                -v "$service_dir:/app" \
-                                -w /app \
-                                eclipse-temurin:21-jdk \
-                                sh -c 'chmod +x gradlew && ./gradlew --no-daemon test'
-                            ;;
-                    esac
-                done
+                    cd "$WORKSPACE/frontend"
 
-                echo "Testing frontend..."
+                    npm ci
+                    npm test -- --run
 
-                docker run --rm \
-                    -v "$PWD/frontend:/app" \
-                    -w /app \
-                    node:24-alpine \
-                    sh -c 'npm ci && npm test -- --watch=false'
-
-                echo "All tests passed successfully!"
-            '''
+                    echo "All tests passed successfully!"
+                '''
             }
+        }
 
             post {
                 always {

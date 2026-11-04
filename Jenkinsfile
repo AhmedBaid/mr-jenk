@@ -2,7 +2,7 @@
 def rollbackToLastHealthyRelease() {
     def rollbackAvailable = sh(
         returnStatus: true,
-        script: 'docker image inspect api-gateway:last-successful >/dev/null 2>&1'
+        script: 'docker image inspect buy01/api-gateway:last-successful >/dev/null 2>&1'
     ) == 0
 
     if (!rollbackAvailable) {
@@ -191,8 +191,8 @@ pipeline {
 
                 for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
                     docker image tag \
-                        "${service}:ci-${BUILD_NUMBER}" \
-                        "${service}:last-successful"
+                        "buy01/${service}:ci-${BUILD_NUMBER}" \
+                        "buy01/${service}:last-successful"
                 done
             '''
 

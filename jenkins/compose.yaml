@@ -5,18 +5,13 @@ services:
       dockerfile: Dockerfile
     image: buy01-jenkins:local
     container_name: jenkins
-    # Rootless Docker sockets are accessible only to the mapped container root user.
-    user: "${JENKINS_CONTAINER_USER:-jenkins}"
     restart: always
     ports:
-      - "7070:8080"
+      - "8080:8080"
       - "50000:50000"
     volumes:
       - jenkins_high_performance_data:/var/jenkins_home
-      - "${DOCKER_SOCKET:?Set DOCKER_SOCKET to the host Docker socket path}:/var/run/docker.sock"
-    group_add:
-      # Must match the numeric group that owns the host Docker socket.
-      - "${DOCKER_GID:?Set DOCKER_GID to the group ID of the host Docker socket}"
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   jenkins_high_performance_data:

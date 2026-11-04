@@ -144,17 +144,13 @@ The successful images are tagged `last-successful`. If deployment or the health 
 
 Jenkins needs access to the host Docker daemon because the pipeline builds images and deploys the Compose stack. The included `jenkins/Dockerfile` adds the Docker CLI and Compose plugin to the official Jenkins image.
 
-Start Jenkins with the Docker socket path and its group ID. This lets the non-root `jenkins` user connect to the mounted socket, including when Docker is running rootlessly:
+From the repository root, run the Make target. It reads the active Docker context's socket path and group ID. For rootless Docker, it detects that the socket belongs to your host user and runs Jenkins as container root, which is needed for the rootless user-namespace mapping:
 
 ```bash
-cd jenkins
-export DOCKER_SOCKET="${DOCKER_HOST#unix://}"
-export DOCKER_GID="$(stat -c '%g' "$DOCKER_SOCKET")"
-export JENKINS_CONTAINER_USER=0
-docker compose up --build -d
+make up
 ```
 
-Rootless Docker maps the host user that owns the socket to container root, so `JENKINS_CONTAINER_USER=0` is required for it. For a standard rootful Docker installation, set `DOCKER_SOCKET=/var/run/docker.sock` and omit `JENKINS_CONTAINER_USER`; the default non-root `jenkins` user will use the socket group instead.
+For a standard rootful Docker installation, the Jenkins process remains the non-root `jenkins` user and receives the socket's group as a supplemental group. If starting Compose directly, set `DOCKER_SOCKET`, `DOCKER_GID`, and, for rootless Docker, `JENKINS_CONTAINER_USER=0` yourself.
 
 Open `http://localhost:7070`, get the initial password with the command below, and complete the setup wizard:
 

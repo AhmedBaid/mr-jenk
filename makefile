@@ -24,3 +24,7 @@ down-app:
 # Remove all stopped containers
 clean-c:
 	docker rm -f $$(docker ps -aq)
+
+# install ngrok
+ngrok:
+	./ngrok.sh

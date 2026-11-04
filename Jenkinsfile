@@ -147,7 +147,7 @@ pipeline {
             cd "$WORKSPACE/frontend"
 
             npm ci
-            npm test -- --run
+            npm run test -- --watch=false
 
             echo "All tests passed successfully!"
         '''

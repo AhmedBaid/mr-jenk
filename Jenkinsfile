@@ -1,17 +1,26 @@
-
 def rollbackToLastHealthyRelease() {
     echo 'Attempting to rollback to the last successful release...'
-    def rollbackAvailable = sh(
-        returnStatus: true,
-        script: 'docker image inspect buy01/api-gateway:last-successful >/dev/null 2>&1'
-    ) == 0
+    def allServices = "${BACKEND_SERVICES} ${FRONTEND_SERVICE}".tokenize()
+    def allTagsExist = true
 
-    if (!rollbackAvailable) {
-        echo 'No last healthy release exists. Rollback is not possible.'
+    for (service in allServices) {
+        def imageExists = sh(
+            returnStatus: true,
+            script: "docker image inspect buy01/${service}:last-successful >/dev/null 2>&1"
+        ) == 0
+
+        if (!imageExists) {
+            echo "Missing :last-successful tag for service: buy01/${service}"
+            allTagsExist = false
+        }
+    }
+
+    if (!allTagsExist) {
+        echo 'Not all services have a valid last-successful tag. Rollback is not possible.'
         return
     }
 
-    echo 'Deployment failed. Restoring the last successful release.'
+    echo 'All previous images verified. Restoring the last successful release.'
 
     def rollbackStatus = sh(
         returnStatus: true,
@@ -23,11 +32,12 @@ def rollbackToLastHealthyRelease() {
     )
 
     if (rollbackStatus != 0) {
-        echo 'Rollback failed. Manual intervention is required.'
+        echo 'Rollback failed. Manual intervention is required (check container health or logs).'
     } else {
         echo 'Previous release restored successfully.'
     }
 }
+
 def sendNotification(String status) {
     try {
         mail(
@@ -219,6 +229,7 @@ pipeline {
         failure {
             script {
                 if (env.DEPLOYMENT_STARTED == 'true') {
+                    echo 'Deployment failed. Attempting to rollback to the last successful release...'
                     rollbackToLastHealthyRelease()
                 }
 

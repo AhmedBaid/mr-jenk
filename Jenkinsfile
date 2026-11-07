@@ -216,10 +216,12 @@ pipeline {
         }
 
         failure {
+            sh '''
+            echo "Deployment failed. Checking for rollback possibility..."
+            '''
             script {
                 if (env.DEPLOYMENT_STARTED == 'true') {
                     rollbackToLastHealthyRelease()
-                    sh 'echo "Rollback completed. Container status:"'
                 }
 
                 sendNotification('FAILED')

@@ -228,9 +228,13 @@ pipeline {
 
         failure {
             script {
+                echo "DEBUG: Pipeline failed. DEPLOYMENT_STARTED is currently: '${env.DEPLOYMENT_STARTED}'"
+
                 if (env.DEPLOYMENT_STARTED == 'true') {
-                    echo 'Deployment failed. Attempting to rollback to the last successful release...'
+                    echo 'Deployment had started. Triggering rollback...'
                     rollbackToLastHealthyRelease()
+                } else {
+                    echo 'Deployment had not started yet. Skipping rollback.'
                 }
 
                 sendNotification('FAILED')

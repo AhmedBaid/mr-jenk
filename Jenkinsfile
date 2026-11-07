@@ -1,5 +1,6 @@
 
 def rollbackToLastHealthyRelease() {
+    echo 'Attempting to rollback to the last successful release...'
     def rollbackAvailable = sh(
         returnStatus: true,
         script: 'docker image inspect buy01/api-gateway:last-successful >/dev/null 2>&1'
@@ -216,9 +217,6 @@ pipeline {
         }
 
         failure {
-            sh '''
-            echo "Deployment failed. Checking for rollback possibility..."
-            '''
             script {
                 if (env.DEPLOYMENT_STARTED == 'true') {
                     rollbackToLastHealthyRelease()

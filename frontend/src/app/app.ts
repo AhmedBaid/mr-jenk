@@ -1,5 +1,4 @@
-import { UserService } from './core/services/user-service/user.service';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ToastComponent } from './core/shared/toast-component/toast-component';
 import { ThemeService } from './core/services/theme-servicee/theme.service';

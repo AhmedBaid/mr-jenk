@@ -1,3 +1,4 @@
+boolean deploymentStarted = false
 def rollbackToLastHealthyRelease() {
     echo 'Attempting to rollback to the last successful release...'
     def allServices = "${BACKEND_SERVICES} ${FRONTEND_SERVICE}".tokenize()
@@ -182,9 +183,9 @@ pipeline {
         stage('Deploy & Health Check') {
             steps {
                 script {
-                    env.DEPLOYMENT_STARTED = 'true'
+                    deploymentStarted = true
+                    echo "Deployment flag set to: ${deploymentStarted}"
                 }
-
                 sh '''#!/bin/sh
                     set -eu
 
@@ -228,14 +229,15 @@ pipeline {
 
         failure {
             script {
-                echo "DEBUG: Pipeline failed. DEPLOYMENT_STARTED is currently: '${env.DEPLOYMENT_STARTED}'"
+                echo "DEBUG: Pipeline failed. deploymentStarted = ${deploymentStarted}"
 
-                if (env.DEPLOYMENT_STARTED == 'true') {
+                if (deploymentStarted) {
                     echo 'Deployment had started. Triggering rollback...'
                     rollbackToLastHealthyRelease()
                 } else {
-                    echo 'Deployment had not started yet. Skipping rollback.'
+                    echo 'Pipeline failed before deployment. Skipping rollback.'
                 }
+
                 sendNotification('FAILED')
             }
         }

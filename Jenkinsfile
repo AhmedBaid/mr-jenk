@@ -236,7 +236,6 @@ pipeline {
                 } else {
                     echo 'Deployment had not started yet. Skipping rollback.'
                 }
-
                 sendNotification('FAILED')
             }
         }

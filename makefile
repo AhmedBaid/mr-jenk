@@ -1,5 +1,5 @@
 
-.PHONY: up password clean-c down up-app down-app
+.PHONY: up password clean-c down up-app down-app ngrok
 
 # Build and start Jenkins
 up:

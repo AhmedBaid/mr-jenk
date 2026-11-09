@@ -110,10 +110,10 @@ Errors share one JSON shape:
 
 ## Run it
 
-Requirements: Docker with Compose, and a configured Caddyfile pointing to your domain.
+Requirements: Docker with Compose and a local `.env` file containing the settings in [Configuration](#configuration).
 
 ```bash
-cp .env.example .env        # then set real passwords, secrets, and domain info
+# Create .env locally; this repository does not include an .env.example.
 docker compose up -d --build
 ```
 
@@ -131,48 +131,59 @@ Never use direct debugging ports in a shared or production environment.
 
 ## Jenkins CI/CD
 
-The repository includes a four-stage Jenkins pipeline in `Jenkinsfile`:
+The `Jenkinsfile` defines the automated pipeline:
 
-1. **Build** builds versioned Docker images for every application service.
-2. **Tests** runs Angular/Vitest tests and the JUnit tests for all five Java services. A failed test stops the pipeline.
-3. **Deploy** starts the Compose stack with the newly built images.
-4. **Health check** waits for every Spring Boot service's Docker health check and then calls the API gateway actuator endpoint.
+1. **Checkout and secrets:** checks out the source and retrieves the deployment `.env` from Jenkins Credentials.
+2. **Build:** builds Docker images for the five backend services and the Angular frontend.
+3. **Test:** runs the Java service test suites and Angular tests. A failure prevents deployment.
+4. **Deploy and health check:** runs Docker Compose and waits for container health checks.
 
-The successful images are tagged `last-successful`. If deployment or the health check fails, Jenkins starts the previous `last-successful` images again. The first deployment has nothing to roll back to, so make sure its `.env` configuration is correct.
+After a successful deployment, the pipeline tags the images `last-successful`. If a failure happens after deployment starts, it attempts to restore those images. The first deployment has no previous release to restore. The pipeline sends success/failure email notifications; configure the Mailer plugin and SMTP in Jenkins for delivery.
 
-### Start Jenkins with Docker
+### Start and configure Jenkins
 
-Jenkins needs access to the host Docker daemon because the pipeline builds images and deploys the Compose stack. The included `jenkins/Dockerfile` adds the Docker CLI and Compose plugin to the official Jenkins image.
+Jenkins needs access to the host Docker daemon to build images and control the application Compose stack. The included Docker image installs the Docker CLI and Compose plugin. Before starting Jenkins, verify that the host socket path mounted in `jenkins/compose.yaml` exists on your machine; the checked-in path is specific to the current host setup.
 
-From the repository root, run the Make target. It reads the active Docker context's socket path and group ID. For rootless Docker, it detects that the socket belongs to your host user and runs Jenkins as container root, which is needed for the rootless user-namespace mapping:
+From the repository root, start Jenkins:
 
 ```bash
 make up
 ```
 
-For a standard rootful Docker installation, the Jenkins process remains the non-root `jenkins` user and receives the socket's group as a supplemental group. If starting Compose directly, set `DOCKER_SOCKET`, `DOCKER_GID`, and, for rootless Docker, `JENKINS_CONTAINER_USER=0` yourself.
-
-Open `http://localhost:7070`, get the initial password with the command below, and complete the setup wizard:
+Open <http://localhost:7070>. Retrieve the initial administrator password with:
 
 ```bash
 docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 ```
 
-Install the suggested plugins plus **Pipeline**, **Git**, **GitHub**, and **Mailer**. In **Manage Jenkins → System**, configure the SMTP server under *E-mail Notification*. For Gmail, use an app password (not the normal account password). Set the default sender address, then use **Test configuration** to confirm that mail can reach `baidahmed2005@gmail.com`.
+Complete the setup wizard and install the suggested plugins plus **Pipeline**, **Git**, **GitHub**, and **Mailer**.
 
-Create a **Pipeline** job (or a Multibranch Pipeline), connect it to this Git repository, and select `Jenkinsfile` as the pipeline script. Add a GitHub webhook pointing to:
+Add the deployment environment file in **Manage Jenkins → Credentials** as a **Secret file** credential with ID `buy01-env-file`. The credential should contain the production `.env` values required by `compose.yml`. The pipeline copies this file into its workspace for deployment and removes the workspace copy afterward; keep the credential out of source control.
 
-```txt
-http(s)://<your-jenkins-host>/github-webhook/
-```
+Create a **Pipeline** job configured to use this repository and `Jenkinsfile` (or a Multibranch Pipeline). The pipeline listens for GitHub push events through the `githubPush()` trigger. It does not poll the repository, so configure a webhook to trigger builds.
 
-The pipeline also polls the repository every five minutes if a webhook is not possible. Its `post` block emails `baidahmed2005@gmail.com` on both success and failure; SMTP credentials remain in Jenkins configuration, never in this repository.
+### GitHub webhook with ngrok
 
-Before the first deployment, provision a production `.env` file in the Jenkins workspace/agent and set real, non-empty secrets. Jenkins intentionally refuses deployment when that file is absent.
+For a Jenkins instance running on your development machine, ngrok can provide GitHub with a public HTTPS address that forwards to Jenkins on local port `7070`.
+
+1. Install ngrok using `make ngrok`. The script installs it under `~/bin` and adds that directory to `.bashrc`; ensure `~/bin` is on the `PATH` in your current shell.
+2. Configure your ngrok authtoken using `ngrok config add-authtoken YOUR_NGROK_TOKEN`. Replace the placeholder with your token; do not commit or share it.
+3. Start the tunnel and leave it running while GitHub needs to reach Jenkins:
+
+  ```bash
+  ngrok http 7070
+  ```
+
+4. Copy the HTTPS forwarding address shown by ngrok, then in the GitHub repository open **Settings → Webhooks → Add webhook**. Set the **Payload URL** to `https://<your-ngrok-host>/github-webhook/`, choose `application/json`, and select **Just the push event**.
+5. Save the webhook and check **Recent Deliveries** in GitHub. A successful delivery should trigger a new Jenkins build. Push a commit to verify the end-to-end flow.
+
+The ngrok URL may change when the tunnel restarts; update the GitHub Payload URL if it does. The tunnel makes the Jenkins login page reachable from the internet, so use a strong administrator password and stop the tunnel with `Ctrl+C` when it is no longer needed. For a permanent deployment, use a secured, stable Jenkins hostname instead.
+
+Stop Jenkins with `make down`.
 
 ## Configuration
 
-Copy `.env.example` to `.env`. It is not committed. Each service receives only the variables it needs.
+Create a local `.env` file using the variables below. It is not committed, and no `.env.example` is included. Each service receives only the variables it needs.
 
 | Variable                                       | Used by                       | Description                                |
 | ---------------------------------------------- | ----------------------------- | ------------------------------------------ |

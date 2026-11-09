@@ -27,8 +27,8 @@ def rollbackToLastHealthyRelease() {
         returnStatus: true,
         script: '''#!/bin/sh
             set -eu
-            IMAGE_TAG=last-successful docker compose up \
-                -d --no-build --remove-orphans --wait --wait-timeout 180
+            IMAGE_TAG=last-successful 
+            docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
         '''
     )
 
@@ -69,11 +69,8 @@ pipeline {
 
     environment {
         EMAIL_RECIPIENT = 'baidahmed2005@gmail.com'
-
         BACKEND_SERVICES = 'discovery-service user-service product-service media-service api-gateway'
         FRONTEND_SERVICE = 'frontend'
-
-        DEPLOYMENT_STARTED = 'false'
     }
 
     stages {
@@ -193,13 +190,13 @@ pipeline {
 
                     echo "Deploying release ci-${BUILD_NUMBER}..."
 
-                    IMAGE_TAG=ci-${BUILD_NUMBER} \
-                        docker compose up \
-                            -d \
-                            --build \
-                            --remove-orphans \
-                            --wait \
-                            --wait-timeout 180
+                    IMAGE_TAG=ci-${BUILD_NUMBER} 
+                    docker compose up \
+                    -d \
+                    --no-build \
+                    --remove-orphans \
+                    --wait \
+                    --wait-timeout 180
 
                     echo "Deployment completed. Container status:"
                     docker compose ps

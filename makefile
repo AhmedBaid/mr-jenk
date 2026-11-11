@@ -1,5 +1,5 @@
 
-.PHONY: up password clean-c down up-app down-app ngrok
+.PHONY: up password clean-c down up-app down-app ngrok test test-frontend test-backend
 
 # Build and start Jenkins
 up:
@@ -28,3 +28,21 @@ clean-c:
 # install ngrok
 ngrok:
 	./ngrok.sh
+
+# testing 
+test-all: test-backend test-frontend
+
+test-backend:
+	@set -e; \
+	for service in discovery-service user-service product-service media-service api-gateway; do \
+	    echo "Testing $$service"; \
+	    case "$$service" in \
+	        api-gateway|user-service) \
+	            (cd "backend/$$service" && chmod +x mvnw && ./mvnw clean verify) ;; \
+	        *) \
+	            (cd "backend/$$service" && chmod +x gradlew && ./gradlew --no-daemon test) ;; \
+	    esac; \
+	done
+
+test-frontend:
+	cd frontend && npm ci && npm run test -- --watch=false

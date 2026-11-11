@@ -190,8 +190,7 @@ pipeline {
 
                     echo "Deploying release ci-${BUILD_NUMBER}..."
 
-                    IMAGE_TAG=ci-${BUILD_NUMBER} 
-                    docker compose up \
+                    IMAGE_TAG=ci-${BUILD_NUMBER} docker compose up \
                     -d \
                     --no-build \
                     --remove-orphans \

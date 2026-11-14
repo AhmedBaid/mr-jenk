@@ -1,6 +1,27 @@
 boolean deploymentStarted = false
+
 def rollbackToLastHealthyRelease() {
-    echo 'Attempting to rollback to the last successful release...'
+    echo 'Attempting to rollback to the last successful release (code + images)...'
+
+    // 1. Verify if the last successful git tag exists
+    def tagExists = sh(
+        returnStatus: true,
+        script: 'git rev-parse --verify last-successful-release >/dev/null 2>&1'
+    ) == 0
+
+    if (!tagExists) {
+        echo 'No previous successful git release tag found. Code rollback is not possible.'
+        return
+    }
+
+    // 2. Checkout the last good commit to restore code and configuration state
+    echo 'Checking out the last successful git commit...'
+    sh '''
+        set -eu
+        git checkout last-successful-release
+    '''
+
+    // 3. Verify Docker images exist
     def allServices = "${BACKEND_SERVICES} ${FRONTEND_SERVICE}".tokenize()
     def allTagsExist = true
 
@@ -21,13 +42,13 @@ def rollbackToLastHealthyRelease() {
         return
     }
 
-    echo 'All previous images verified. Restoring the last successful release.'
+    echo 'Previous git commit and Docker images verified. Restoring the last successful release.'
 
     def rollbackStatus = sh(
         returnStatus: true,
         script: '''#!/bin/sh
             set -eu
-            IMAGE_TAG=last-successful 
+            IMAGE_TAG=last-successful
             docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
         '''
     )
@@ -35,7 +56,7 @@ def rollbackToLastHealthyRelease() {
     if (rollbackStatus != 0) {
         echo 'Rollback failed. Manual intervention is required (check container health or logs).'
     } else {
-        echo 'Previous release restored successfully.'
+        echo 'Previous release (code + images) restored successfully.'
     }
 }
 
@@ -133,46 +154,46 @@ pipeline {
         stage('Tests') {
             steps {
                 sh '''#!/bin/sh
-            set -eu
+                    set -eu
 
-            for service in $BACKEND_SERVICES; do
-                service_dir="backend/$service"
+                    for service in $BACKEND_SERVICES; do
+                        service_dir="backend/$service"
 
-                echo "Testing $service"
+                        echo "Testing $service"
 
-                if [ ! -d "$service_dir" ]; then
-                    echo "Service directory not found: $service_dir"
-                    exit 1
-                fi
+                        if [ ! -d "$service_dir" ]; then
+                            echo "Service directory not found: $service_dir"
+                            exit 1
+                        fi
 
-                cd "$service_dir"
+                        cd "$service_dir"
 
-                case "$service" in
-                    api-gateway|api_gateway|user-service)
-                        echo "Using Maven..."
-                        chmod +x mvnw
-                        ./mvnw -B clean verify
-                        ;;
+                        case "$service" in
+                            api-gateway|user-service)
+                                echo "Using Maven..."
+                                chmod +x mvnw
+                                ./mvnw -B clean verify
+                                ;;
 
-                    *)
-                        echo "Using Gradle..."
-                        chmod +x gradlew
-                        ./gradlew --no-daemon test
-                        ;;
-                esac
+                            *)
+                                echo "Using Gradle..."
+                                chmod +x gradlew
+                                ./gradlew --no-daemon test
+                                ;;
+                        esac
 
-                cd "$WORKSPACE"
-            done
+                        cd "$WORKSPACE"
+                    done
 
-            echo "Testing frontend..."
+                    echo "Testing frontend..."
 
-            cd "$WORKSPACE/frontend"
+                    cd "$WORKSPACE/frontend"
 
-            npm ci
-            npm run test -- --watch=false
+                    npm ci
+                    npm run test -- --watch=false
 
-            echo "All tests passed successfully!"
-        '''
+                    echo "All tests passed successfully!"
+                '''
             }
         }
 
@@ -190,7 +211,8 @@ pipeline {
 
                     echo "Deploying release ci-${BUILD_NUMBER}..."
 
-                    IMAGE_TAG=ci-${BUILD_NUMBER} docker compose up \
+                    IMAGE_TAG=ci-${BUILD_NUMBER}
+                    docker compose up \
                     -d \
                     --no-build \
                     --remove-orphans \
@@ -207,16 +229,23 @@ pipeline {
     post {
         success {
             sh '''
-            set -eu
+                set -eu
 
-            echo "Marking this release as last-successful..."
+                echo "Marking this release as last-successful and updating git tag..."
 
-            for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
-                docker image tag \
-                    "buy01/${service}:ci-${BUILD_NUMBER}" \
-                    "buy01/${service}:last-successful"
-            done
-        '''
+                CURRENT_COMMIT=$(git rev-parse HEAD)
+                echo "Current successful commit: $CURRENT_COMMIT"
+
+                // Update the git tag to point to this last successful commit
+                git tag -f last-successful-release "$CURRENT_COMMIT"
+
+                // Update Docker images to point to the last-successful tag
+                for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
+                    docker image tag \
+                        "buy01/${service}:ci-${BUILD_NUMBER}" \
+                        "buy01/${service}:last-successful"
+                done
+            '''
 
             script {
                 sendNotification('SUCCESS')
@@ -228,7 +257,7 @@ pipeline {
                 echo "DEBUG: Pipeline failed. deploymentStarted = ${deploymentStarted}"
 
                 if (deploymentStarted) {
-                    echo 'Deployment had started. Triggering rollback...'
+                    echo 'Deployment had started. Triggering rollback (code + images)...'
                     rollbackToLastHealthyRelease()
                 } else {
                     echo 'Pipeline failed before deployment. Skipping rollback.'

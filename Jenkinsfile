@@ -21,7 +21,26 @@ def rollbackToLastHealthyRelease() {
         git checkout last-successful-release
     '''
 
-    // 3. Verify Docker images exist
+    // 3. Restore the .env file from credentials so docker compose has its variables
+    echo 'Restoring .env file for rollback...'
+    try {
+        withCredentials([
+            file(
+                credentialsId: 'buy01-env-file',
+                variable: 'ENV_FILE'
+            )
+        ]) {
+            sh '''#!/bin/sh
+                set -eu
+                cp "$ENV_FILE" .env
+                echo ".env file restored successfully for rollback."
+            '''
+        }
+    } catch (Exception e) {
+        echo "WARNING: Could not restore .env file during rollback: ${e.message}"
+    }
+
+    // 4. Verify Docker images exist
     def allServices = "${BACKEND_SERVICES} ${FRONTEND_SERVICE}".tokenize()
     def allTagsExist = true
 
@@ -42,13 +61,14 @@ def rollbackToLastHealthyRelease() {
         return
     }
 
-    echo 'Previous git commit and Docker images verified. Restoring the last successful release.'
+    echo 'Previous git commit, environment file, and Docker images verified. Restoring the last successful release.'
 
     def rollbackStatus = sh(
         returnStatus: true,
         script: '''#!/bin/sh
             set -eu
-            IMAGE_TAG=last-successful 
+            test -f .env
+            IMAGE_TAG=last-successful
             docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
         '''
     )
@@ -211,7 +231,7 @@ pipeline {
 
                     echo "Deploying release ci-${BUILD_NUMBER}..."
 
-                    IMAGE_TAG=ci-${BUILD_NUMBER} 
+                    IMAGE_TAG=ci-${BUILD_NUMBER}
                     docker compose up \
                     -d \
                     --no-build \

@@ -106,6 +106,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+    # entrypoint: ["sh", "-c", "echo 'Simulating container crash!' && exit 1"]
+
 
   product-service:
     image: buy01/product-service:${IMAGE_TAG:-latest}

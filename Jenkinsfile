@@ -48,7 +48,7 @@ def rollbackToLastHealthyRelease() {
         returnStatus: true,
         script: '''#!/bin/sh
             set -eu
-            IMAGE_TAG=last-successful
+            IMAGE_TAG=last-successful 
             docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
         '''
     )
@@ -169,7 +169,7 @@ pipeline {
                         cd "$service_dir"
 
                         case "$service" in
-                            api-gateway|user-service)
+                            api-gateway|api_gateway|user-service)
                                 echo "Using Maven..."
                                 chmod +x mvnw
                                 ./mvnw -B clean verify
@@ -211,7 +211,7 @@ pipeline {
 
                     echo "Deploying release ci-${BUILD_NUMBER}..."
 
-                    IMAGE_TAG=ci-${BUILD_NUMBER}
+                    IMAGE_TAG=ci-${BUILD_NUMBER} 
                     docker compose up \
                     -d \
                     --no-build \
@@ -236,10 +236,10 @@ pipeline {
                 CURRENT_COMMIT=$(git rev-parse HEAD)
                 echo "Current successful commit: $CURRENT_COMMIT"
 
-                // Update the git tag to point to this last successful commit
+                # Update the git tag to point to this last successful commit
                 git tag -f last-successful-release "$CURRENT_COMMIT"
 
-                // Update Docker images to point to the last-successful tag
+                # Update Docker images to point to the last-successful tag
                 for service in $BACKEND_SERVICES $FRONTEND_SERVICE; do
                     docker image tag \
                         "buy01/${service}:ci-${BUILD_NUMBER}" \
